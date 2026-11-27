@@ -1,0 +1,100 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Farx",
+  "scopeName": "source.farx",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#numbers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.farx", "match": "//.*$" },
+        { "name": "comment.block.farx", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.interpolated.farx",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.farx", "match": "\\\\." },
+            {
+              "name": "meta.interpolation.farx",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [{ "include": "source.farx" }]
+            }
+          ]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.farx",
+          "match": "\\b(if|else|while|for|in|loop|break|continue|return|match|throw|try|catch|finally|import|from|async|await|spawn)\\b"
+        },
+        {
+          "name": "keyword.declaration.farx",
+          "match": "\\b(fn|let|const|struct|class|extends|new|self|super|private|as|is)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.farx",
+          "match": "\\b(and|or|not)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.farx",
+          "match": "\\b(true|false|nil)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.builtin.farx",
+          "match": "\\b(Int|Float|String|Bool|Void|Array|Map|Range|Future|Any|Fn)\\b"
+        },
+        {
+          "name": "entity.name.type.farx",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.farx",
+          "match": "\\b[a-zA-Z_][A-Za-z0-9_]*(?=\\()"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.farx",
+          "match": "\\b0x[0-9A-Fa-f]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.farx",
+          "match": "\\b[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.farx",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    }
+  }
+}

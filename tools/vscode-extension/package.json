@@ -1,0 +1,33 @@
+{
+  "name": "farx-lang",
+  "displayName": "Farx Language",
+  "description": "Syntax highlighting, snippets and language configuration for the Farx programming language",
+  "version": "1.0.0",
+  "publisher": "farx",
+  "license": "MIT",
+  "engines": { "vscode": "^1.70.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "farx",
+        "aliases": ["Farx", "farx"],
+        "extensions": [".fx"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "farx",
+        "scopeName": "source.farx",
+        "path": "./syntaxes/farx.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "farx",
+        "path": "./snippets/farx.json"
+      }
+    ]
+  }
+}

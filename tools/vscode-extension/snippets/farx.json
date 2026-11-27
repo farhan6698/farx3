@@ -1,0 +1,95 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": ["fn ${1:name}(${2:args}) -> ${3:Void} {", "\t$0", "}"],
+    "description": "Function declaration"
+  },
+  "Main function": {
+    "prefix": "main",
+    "body": ["fn main() {", "\t$0", "}"],
+    "description": "Program entry point"
+  },
+  "Async main": {
+    "prefix": "amain",
+    "body": ["async fn main() {", "\t$0", "}"],
+    "description": "Async program entry point"
+  },
+  "Variable": {
+    "prefix": "let",
+    "body": ["let ${1:name}: ${2:Int} = ${3:0}"],
+    "description": "Typed variable"
+  },
+  "Constant": {
+    "prefix": "const",
+    "body": ["const ${1:NAME}: ${2:Int} = ${3:0}"],
+    "description": "Constant"
+  },
+  "Class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "\tlet ${2:field}: ${3:String}",
+      "",
+      "\tfn init(${4:args}) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Class with init"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Name} {", "\tlet ${2:x}: ${3:Int}", "}"],
+    "description": "Struct"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": ["for ${1:item} in ${2:items} {", "\t$0", "}"],
+    "description": "For-in loop"
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": ["while ${1:cond} {", "\t$0", "}"],
+    "description": "While loop"
+  },
+  "If / else": {
+    "prefix": "ifel",
+    "body": ["if ${1:cond} {", "\t$0", "} else {", "\t", "}"],
+    "description": "If-else"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": ["match ${1:value} {", "\t${2:pattern} => ${3:result},", "\t_ => ${4:default},", "}"],
+    "description": "Match expression"
+  },
+  "Try / catch": {
+    "prefix": "try",
+    "body": ["try {", "\t$0", "} catch e {", "\tprint(e)", "}"],
+    "description": "Try-catch"
+  },
+  "Async function": {
+    "prefix": "afn",
+    "body": ["async fn ${1:name}(${2:args}) -> ${3:String} {", "\t$0", "}"],
+    "description": "Async function"
+  },
+  "Await call": {
+    "prefix": "await",
+    "body": ["await ${1:expr}"],
+    "description": "Await expression"
+  },
+  "Lambda": {
+    "prefix": "lam",
+    "body": ["${1:x} => ${2:x * 2}"],
+    "description": "Single-parameter lambda"
+  },
+  "Import": {
+    "prefix": "imp",
+    "body": ["import ${1:module}"],
+    "description": "Import module"
+  },
+  "Print": {
+    "prefix": "pr",
+    "body": ["print(\"${1:{value}}\")"],
+    "description": "Print with interpolation"
+  }
+}
