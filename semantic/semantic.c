@@ -5,6 +5,7 @@
  * Copyright (c) 2026 The Farx Authors. MIT License.
  */
 #include "semantic_internal.h"
+#include "method_alias.h"
 #include <stdarg.h>
 
 /* ------------------------------------------------------------------ */
@@ -70,23 +71,28 @@ SType *sm_resolve_typeexpr(Sema *s, TypeExpr *t) {
         return ty_fn(params, t->param_count, ret, false, s->a);
     }
     const char *n = t->name;
-    if (strcmp(n, "Int") == 0) return ty_int();
-    if (strcmp(n, "Float") == 0) return ty_float();
-    if (strcmp(n, "String") == 0) return ty_string();
-    if (strcmp(n, "Bool") == 0) return ty_bool();
-    if (strcmp(n, "Void") == 0) return ty_void();
-    if (strcmp(n, "Any") == 0) return ty_any();
-    if (strcmp(n, "Range") == 0) return ty_range(s->a);
-    if (strcmp(n, "Array") == 0 || strcmp(n, "Map") == 0 || strcmp(n, "Future") == 0) {
+    /* Farx 2.0: bilingual builtin types (EN / DE) */
+    if (strcmp(n, "Int") == 0 || strcmp(n, "Zahl") == 0) return ty_int();
+    if (strcmp(n, "Float") == 0 || strcmp(n, "Kommazahl") == 0) return ty_float();
+    if (strcmp(n, "String") == 0 || strcmp(n, "Text") == 0) return ty_string();
+    if (strcmp(n, "Bool") == 0 || strcmp(n, "Logik") == 0) return ty_bool();
+    if (strcmp(n, "Void") == 0 || strcmp(n, "Nichts") == 0) return ty_void();
+    if (strcmp(n, "Any") == 0 || strcmp(n, "Beliebig") == 0) return ty_any();
+    if (strcmp(n, "Range") == 0 || strcmp(n, "Bereich") == 0) return ty_range(s->a);
+    const char *gen_kind = NULL; /* Array / Map / Future canonical name */
+    if (strcmp(n, "Array") == 0 || strcmp(n, "Liste") == 0) gen_kind = "Array";
+    else if (strcmp(n, "Map") == 0 || strcmp(n, "Abbild") == 0) gen_kind = "Map";
+    else if (strcmp(n, "Future") == 0 || strcmp(n, "Zukunft") == 0) gen_kind = "Future";
+    if (gen_kind) {
         if (t->gen_count == 0) {
             sm_error(s, t->line, 0, "type '%s' requires type arguments, e.g. '%s<%s>'", n, n,
-                     strcmp(n, "Map") == 0 ? "String, Int" : "Int");
+                     strcmp(gen_kind, "Map") == 0 ? "String, Int" : "Int");
             return ty_error();
         }
         SType **gs = arena_alloc(s->a, sizeof(SType *) * (size_t)t->gen_count);
         for (int i = 0; i < t->gen_count; i++) gs[i] = sm_resolve_typeexpr(s, t->gen[i]);
-        if (strcmp(n, "Array") == 0) return ty_array(gs[0], s->a);
-        if (strcmp(n, "Future") == 0) return ty_future(gs[0], s->a);
+        if (strcmp(gen_kind, "Array") == 0) return ty_array(gs[0], s->a);
+        if (strcmp(gen_kind, "Future") == 0) return ty_future(gs[0], s->a);
         if (t->gen_count != 2) {
             sm_error(s, t->line, 0, "Map takes exactly two type arguments: Map<K, V>");
             return ty_error();
@@ -166,6 +172,8 @@ static bool type_contains_var(SType *t, const char *name) {
 static bool is_numeric(SType *t) { return t->kind == TY_INT || t->kind == TY_FLOAT; }
 
 SType *sm_binary_result(Sema *s, TokenKind op, SType *l, SType *r) {
+    /* Farx 3.0: Any is the dynamic escape hatch - every operator works */
+    bool dyn = l->kind == TY_ANY || r->kind == TY_ANY;
     switch (op) {
     case TK_EQ: case TK_NEQ: case TK_LT: case TK_GT: case TK_LTE: case TK_GTE:
     case TK_ANDAND: case TK_OROR:
@@ -173,10 +181,12 @@ SType *sm_binary_result(Sema *s, TokenKind op, SType *l, SType *r) {
     case TK_PLUS:
         if (l->kind == TY_STRING && r->kind == TY_STRING) return ty_string();
         if (l->kind == TY_ARRAY && r->kind == TY_ARRAY && ty_equal(l, r)) return l;
+        if (dyn) return ty_any();
         if (l->kind == TY_VAR || r->kind == TY_VAR) return l;
         goto arith;
     case TK_MINUS: case TK_STAR: case TK_SLASH: case TK_PERCENT: case TK_POW:
     arith:
+        if (dyn) return ty_any();
         if (l->kind == TY_VAR || r->kind == TY_VAR) return l->kind == TY_VAR ? l : r;
         if (is_numeric(l) && is_numeric(r)) {
             if (op == TK_PERCENT) return l->kind == TY_INT && r->kind == TY_INT ? ty_int() : ty_error();
@@ -186,6 +196,7 @@ SType *sm_binary_result(Sema *s, TokenKind op, SType *l, SType *r) {
         }
         return ty_error();
     case TK_AMP: case TK_PIPE: case TK_CARET: case TK_SHL: case TK_SHR:
+        if (dyn) return ty_any();
         if (l->kind == TY_INT && r->kind == TY_INT) return ty_int();
         if (l->kind == TY_VAR || r->kind == TY_VAR) return l;
         return ty_error();
@@ -206,6 +217,8 @@ static bool builtin_method(Sema *s, SType *recv, const char *name, MethodSig *ou
     out->param_count = 0;
     out->ret = NULL;
     Arena *SA = s->a;
+    /* German method spellings resolve to the canonical English name */
+    name = fx_canon_method(name);
 
 #define PARAMS2(p0, p1)                                                 \
     do {                                                                \
@@ -753,12 +766,31 @@ SType *sm_check_expr(Sema *s, Expr *e) {
             const char *nm = callee->as.ident.name;
             Symbol *sym = sm_scope_lookup(s, nm);
 
+            /* German builtin spellings behave exactly like their English
+               twins (druck -> print, starte -> spawn, ...) */
+            static const struct { const char *de, *en; } B_ALIAS[] = {
+                {"druck", "print"}, {"drucke", "print"}, {"sag", "print"},
+                {"sage", "print"}, {"say", "print"},
+                {"pruefe", "assert"}, {"starte", "spawn"},
+                {NULL, NULL}
+            };
+            for (int bi = 0; B_ALIAS[bi].de; bi++)
+                if (strcmp(nm, B_ALIAS[bi].de) == 0) { nm = B_ALIAS[bi].en; break; }
+
             /* variadic built-ins */
             if (sym && sym->decl && sym->decl->kind == DK_BUILTIN) {
                 if (strcmp(nm, "print") == 0 || strcmp(nm, "assert") == 0) {
                     for (int i = 0; i < e->as.call.arg_count; i++)
                         sm_check_expr(s, e->as.call.args[i]);
                     e->ty = ty_void();
+                    return e->ty;
+                }
+                if (strcmp(nm, "input") == 0 || strcmp(nm, "ask") == 0 ||
+                    strcmp(nm, "eingabe") == 0 || strcmp(nm, "frage") == 0) {
+                    /* optional prompt, returns the entered line as Text */
+                    for (int i = 0; i < e->as.call.arg_count; i++)
+                        sm_check_expr(s, e->as.call.args[i]);
+                    e->ty = ty_string();
                     return e->ty;
                 }
                 if (strcmp(nm, "spawn") == 0) {
@@ -886,7 +918,8 @@ SType *sm_check_expr(Sema *s, Expr *e) {
     case EX_RANGE: {
         SType *lo = sm_check_expr(s, e->as.range.lo);
         SType *hi = sm_check_expr(s, e->as.range.hi);
-        if ((lo->kind != TY_INT && lo->kind != TY_ERROR) || (hi->kind != TY_INT && hi->kind != TY_ERROR))
+        if ((lo->kind != TY_INT && lo->kind != TY_ERROR && lo->kind != TY_ANY) ||
+            (hi->kind != TY_INT && hi->kind != TY_ERROR && hi->kind != TY_ANY))
             sm_error(s, e->line, 0, "range bounds must be Int, found '%s' and '%s'", tn(lo), tn(hi));
         e->ty = ty_range(s->a);
         return e->ty;
@@ -903,10 +936,8 @@ SType *sm_check_expr(Sema *s, Expr *e) {
             if (p->typ) pt = sm_resolve_typeexpr(s, p->typ);
             else if (expected && i < expected->param_count) pt = expected->params[i];
             else {
-                sm_error(s, e->line, 0,
-                         "lambda parameter '%s' needs a type annotation in this context",
-                         p->name);
-                pt = ty_error();
+                /* Farx 3.0: untyped lambda parameters are dynamic (Any) */
+                pt = ty_any();
             }
             if (!p->decl) {
                 p->decl = arena_alloc(s->a, sizeof(Decl));
