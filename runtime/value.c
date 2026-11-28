@@ -39,6 +39,11 @@ ObjString *vm_new_string(VM *vm, const char *chars, int len) {
     s->len = len;
     s->hash = 5381;
     for (int i = 0; i < len; i++) s->hash = s->hash * 33 + (u8)chars[i];
+    /* CRITICAL: the char buffer is the BULK of a string's memory. It must be
+       accounted like the GC's free path does (sizeof(ObjString) + len + 1),
+       otherwise programs that build big strings never trigger the GC and
+       the process is killed by the OS instead of raising a clean error. */
+    vm->bytes_allocated += (size_t)len + 1;
     return s;
 }
 ObjString *vm_new_string_from(VM *vm, const char *s) {
@@ -55,7 +60,12 @@ ObjArray *vm_new_array(VM *vm, int cap) {
 ObjMap *vm_new_map(VM *vm) {
     ObjMap *m = (ObjMap *)alloc_obj(vm, OBJ_MAP, sizeof(ObjMap));
     m->cap = 8;
+    /* CRITICAL: zero the entry array. Uninitialised memory would be read
+       as live entries (state == 1) with garbage keys, corrupting every
+       later insert/lookup. This was the root cause of the phantom
+       duplicate-key bug. */
     m->ents = xmalloc(sizeof(MapEnt) * (size_t)m->cap);
+    memset(m->ents, 0, sizeof(MapEnt) * (size_t)m->cap);
     vm->bytes_allocated += sizeof(MapEnt) * (size_t)m->cap;
     m->len = 0; m->tombs = 0;
     return m;
