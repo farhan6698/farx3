@@ -181,7 +181,7 @@ void ps_process_string_literal(Parser *p, Expr *e) {
             i += 2;
             continue;
         }
-        if (c == '{') {
+        if (c == '{' && !(i + 1 >= len || s[i + 1] == '"' || s[i + 1] == '{')) {
             /* flush text part */
             if (text.len > 0) {
                 Expr *te = ast_expr(EX_STRING, e->line, e->col, p->a);
@@ -480,20 +480,36 @@ static Expr *parse_primary(Parser *p) {
             return e;
         }
     case TK_IF: {
-        /* if-expression: if cond { e } else { e } */
+        /* if-expression: if cond { e } else { e }
+           Farx 3.0:  wenn cond dann e sonst e   (word form) */
         ps_advance(p);
         Expr *e = ast_expr(EX_IF, t->line, t->col, p->a);
         e->as.if_expr.cond = ps_expression(p);
-        e->as.if_expr.then_b = ps_block(p);
+        if (ps_check(p, TK_LBRACE)) {
+            e->as.if_expr.then_b = ps_block(p);
+        } else {
+            ps_match(p, TK_THEN); /* optional 'dann' in expression form */
+            if (ps_check(p, TK_LBRACE)) {
+                e->as.if_expr.then_b = ps_block(p);
+            } else {
+                Stmt *ts = ast_stmt(ST_EXPR, t->line, t->col, p->a);
+                ts->as.expr.e = ps_expression(p);
+                e->as.if_expr.then_b = ts;
+            }
+        }
         if (ps_match(p, TK_ELSE)) {
             if (ps_check(p, TK_IF)) {
                 Stmt *es = ast_stmt(ST_EXPR, t->line, t->col, p->a);
                 es->as.expr.e = parse_primary(p);
                 e->as.if_expr.else_b = es;
-            } else {
+            } else if (ps_check(p, TK_LBRACE)) {
                 e->as.if_expr.else_b = ps_block(p);
+            } else {
+                Stmt *es = ast_stmt(ST_EXPR, t->line, t->col, p->a);
+                es->as.expr.e = ps_expression(p);
+                e->as.if_expr.else_b = es;
             }
-        } else {
+        } else if (!p->had_error) {
             err_add(p->errs, p->file, t->line, t->col, "'if' expression requires an 'else' branch");
         }
         return e;
@@ -549,10 +565,35 @@ static Expr *ps_postfix(Parser *p) {
         const Token *t = ps_peek(p, 0);
         if (t->kind == TK_DOT) {
             ps_advance(p);
-            const Token *name = ps_expect(p, TK_IDENT, "member name after '.'");
+            const Token *name = ps_peek(p, 0);
+            /* keywords that are also method names stay usable as members
+               (e.g. the German join method 'verbinde') */
+            if (name->kind == TK_LINK && name->len == 8 &&
+                memcmp(name->start, "verbinde", 8) == 0) {
+                ps_advance(p);
+                Expr *m = ast_expr(EX_MEMBER, t->line, t->col, p->a);
+                m->as.member.obj = e;
+                m->as.member.name = "verbinde";
+                e = m;
+                continue;
+            }
+            /* a keyword that is directly CALLED is a valid member/method name:
+               2d.warte(30), liste.und(...), ai.warte(...) etc. Block keywords
+               (fertig/sonst/fall/dann) stay reserved for statements. */
+            bool kw_method_call = name->kind != TK_IDENT &&
+                ps_peek(p, 1)->kind == TK_LPAREN &&
+                name->kind != TK_DONE && name->kind != TK_ELSE &&
+                name->kind != TK_CASE && name->kind != TK_THEN &&
+                name->kind != TK_EOF && name->kind != TK_RBRACE &&
+                name->kind != TK_RBRACKET && name->kind != TK_RPAREN &&
+                name->kind != TK_DOT && name->kind != TK_COMMA &&
+                name->kind != TK_SEMI;
+            if (name->kind == TK_IDENT || kw_method_call) ps_advance(p);
+            else { ps_error_at(p, name, "expected member name after '.'"); ps_advance(p); }
             Expr *m = ast_expr(EX_MEMBER, t->line, t->col, p->a);
             m->as.member.obj = e;
-            if (name->kind == TK_IDENT) m->as.member.name = arena_strndup(p->a, name->start, (size_t)name->len);
+            if (name->kind == TK_IDENT || kw_method_call)
+                m->as.member.name = arena_strndup(p->a, name->start, (size_t)name->len);
             e = m;
         } else if (t->kind == TK_LPAREN) {
             ps_advance(p);
