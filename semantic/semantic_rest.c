@@ -132,11 +132,8 @@ void sm_check_fn_body(Sema *s, FnDecl *fn, ClassDecl *in_class) {
 
     for (int i = 0; i < fn->param_count; i++) {
         Param *p = &fn->params[i];
-        if (!p->typ) {
-            sm_error(s, fn->line, 0, "parameter '%s' of function '%s' needs a type annotation",
-                     p->name, fn->name);
-            p->typ = NULL;
-        }
+        /* Farx 3.0: untyped parameters are dynamic (Any) - the simple
+           way. Typed parameters keep full type checking. */
         SType *pt = p->typ ? sm_resolve_typeexpr(s, p->typ) : ty_any();
         if (!p->decl) {
             p->decl = arena_alloc(s->a, sizeof(Decl));
@@ -244,8 +241,8 @@ static void check_class(Sema *s, ClassDecl *c) {
             s->expected = NULL;
             ty = sm_check_expr(s, f->default_expr);
         } else {
-            sm_error(s, f->line, 0, "field '%s' of class '%s' needs a type or default value",
-                     f->name, c->name);
+            /* Farx 3.0: fields without type/default are dynamic (Any) */
+            f->decl->ty = ty_any();
             ty = ty_error();
         }
         if (f->default_expr && ty->kind != TY_ERROR) {
@@ -299,8 +296,8 @@ static void check_struct(Sema *s, StructDecl *st) {
         if (f->typ) ty = sm_resolve_typeexpr(s, f->typ);
         else if (f->default_expr) ty = sm_check_expr(s, f->default_expr);
         else {
-            sm_error(s, f->line, 0, "field '%s' of struct '%s' needs a type or default value",
-                     f->name, st->name);
+            /* Farx 3.0: fields without type/default are dynamic (Any) */
+            f->decl->ty = ty_any();
             ty = ty_error();
         }
         if (f->default_expr && ty->kind != TY_ERROR) {
@@ -349,7 +346,8 @@ void sm_check_stmt(Sema *s, Stmt *st) {
         break;
     case ST_IF: {
         SType *c = sm_check_expr(s, st->as.if_s.cond);
-        if (c->kind != TY_BOOL && c->kind != TY_ERROR)
+        /* Farx 3.0: dynamic (Any) conditions are allowed */
+        if (c->kind != TY_BOOL && c->kind != TY_ERROR && c->kind != TY_ANY && c->kind != TY_VAR)
             sm_error(s, st->line, 0, "'if' condition must be Bool, found '%s'", tn(c));
         sm_block_value(s, st->as.if_s.then_b);
         if (st->as.if_s.else_b) sm_block_value(s, st->as.if_s.else_b);
@@ -376,6 +374,7 @@ void sm_check_stmt(Sema *s, Stmt *st) {
         else if (it->kind == TY_RANGE) var_ty = ty_int();
         else if (it->kind == TY_STRING) var_ty = ty_string();
         else if (it->kind == TY_ERROR) var_ty = ty_error();
+        else if (it->kind == TY_ANY || it->kind == TY_VAR) var_ty = ty_any(); /* dynamic */
         else {
             sm_error(s, st->line, 0,
                      "cannot iterate over '%s'; expected Array, Range or String "
@@ -473,9 +472,7 @@ void sm_check_stmt(Sema *s, Stmt *st) {
         /* nested function signature */
         SType **params = arena_alloc(s->a, sizeof(SType *) * (size_t)(fn->param_count ? fn->param_count : 1));
         for (int i = 0; i < fn->param_count; i++) {
-            if (!fn->params[i].typ)
-                sm_error(s, fn->line, 0, "parameter '%s' of function '%s' needs a type annotation",
-                         fn->params[i].name, fn->name);
+            /* Farx 3.0: untyped parameters are dynamic (Any) */
             params[i] = fn->params[i].typ ? sm_resolve_typeexpr(s, fn->params[i].typ) : ty_any();
         }
         SType *ret = fn->ret ? sm_resolve_typeexpr(s, fn->ret) : sm_infer_fn_ret(s, fn);
@@ -504,14 +501,33 @@ void sm_check_stmt(Sema *s, Stmt *st) {
 static void declare_builtins(Sema *s) {
     struct { const char *name; const char *sig; } fns[] = {
         {"print", "()->Void"},     /* variadic; special-cased at calls */
+        {"druck", "()->Void"},     /* German twins of print */
+        {"drucke", "()->Void"},
+        {"sag", "()->Void"},
+        {"sage", "()->Void"},      /* Farx 3.0: sage / say */
+        {"say", "()->Void"},
         {"str", "(Any)->String"},
+        {"text", "(Any)->String"},
         {"int", "(Any)->Int"},
+        {"zahl", "(Any)->Int"},
         {"float", "(Any)->Float"},
+        {"kommazahl", "(Any)->Float"},
         {"len", "(Any)->Int"},
+        {"laenge", "(Any)->Int"},
         {"type_of", "(Any)->String"},
+        {"typ_von", "(Any)->String"},
+        {"typ", "(Any)->String"},
         {"assert", "()->Void"},    /* 1-2 args; special-cased */
+        {"pruefe", "()->Void"},
         {"panic", "(String)->Void"},
+        {"panik", "(String)->Void"},
         {"spawn", "(Any)->Any"},   /* special-cased at calls */
+        {"starte", "(Any)->Any"},
+        {"exportiere", "(Any, Any)->Void"}, /* queue an export request */
+        {"input", "(Any)->String"},  /* one line from stdin; optional prompt */
+        {"ask", "(Any)->String"},
+        {"eingabe", "(Any)->String"},
+        {"frage", "(Any)->String"},
         {NULL, NULL}
     };
     for (int i = 0; fns[i].name; i++) {
@@ -629,17 +645,9 @@ bool sema_run(Program *prog, SemaModule *modules, Arena *a, Errors *errs) {
         fn->decl->owner = fn;
         s.cur_fn = fn; /* generic parameters are visible during signature resolution */
         SType **params = arena_alloc(a, sizeof(SType *) * (size_t)(fn->param_count ? fn->param_count : 1));
-        bool param_err = false;
         for (int k = 0; k < fn->param_count; k++) {
-            if (!fn->params[k].typ) {
-                sm_error(&s, fn->line, 0,
-                         "parameter '%s' of function '%s' needs a type annotation",
-                         fn->params[k].name, fn->name);
-                param_err = true;
-                params[k] = ty_any();
-            } else {
-                params[k] = sm_resolve_typeexpr(&s, fn->params[k].typ);
-            }
+            /* Farx 3.0: untyped parameters are dynamic (Any) */
+            params[k] = fn->params[k].typ ? sm_resolve_typeexpr(&s, fn->params[k].typ) : ty_any();
         }
         SType *ret;
         if (fn->ret) ret = sm_resolve_typeexpr(&s, fn->ret);
@@ -648,7 +656,6 @@ bool sema_run(Program *prog, SemaModule *modules, Arena *a, Errors *errs) {
         SType *ft = ty_fn(params, fn->param_count, ret, fn->is_async, a);
         fn->decl->ty = ft;
         sm_scope_declare(&s, s.module_scope, fn->name, fn->decl, ft, fn->line);
-        (void)param_err;
     }
 
     /* pass 2: bodies, class internals, globals and top-level statements */
