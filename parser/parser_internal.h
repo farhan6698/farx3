@@ -41,9 +41,18 @@ char *ps_tok_desc(const Token *t, Arena *a);
 /* statements (parser.c) */
 Stmt *ps_statement(Parser *p);
 Stmt *ps_block(Parser *p);
+Stmt *ps_body(Parser *p);       /* Farx 3.0: {...} or word block to 'fertig' */
+Stmt *ps_body2(Parser *p, bool require_done); /* stops before fertig/sonst */
 Stmt *ps_declaration(Parser *p);
 TypeExpr *ps_type(Parser *p);
 Program *ps_parse(const TokenArray *ta, const char *file, Arena *a, Errors *errs);
+
+/* Farx 3.0 word-statement parsers (parser_farx3.c) */
+Stmt *ps3_set(Parser *p);          /* setze x auf y            */
+Stmt *ps3_bridge(Parser *p);       /* verbinde/sende/trenne    */
+Stmt *ps3_repeat(Parser *p);       /* wiederhole n mal         */
+Stmt *ps3_for_from_to(Parser *p);  /* fuer x von a bis b       */
+Stmt *ps3_choose(Parser *p);       /* waehle x / fall / sonst  */
 
 /* expressions (parser_expr.c) */
 Expr *ps_expression(Parser *p);

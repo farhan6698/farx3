@@ -34,4 +34,11 @@ BcModule *pipeline_compile_source(const char *source, const char *module_name,
 /* VM factory with stdlib/import hooks installed. */
 VM *pipeline_create_vm(void);
 
+/* Reset the process-global import/export registries between embedded
+   runs (used by SE FARX so every Run starts from a clean slate).
+   The compiled modules stay allocated intentionally — freeing them
+   would require tracking arena/bc lifetimes across hosts; the per-run
+   leak is small and bounded by user-initiated runs. */
+void pipeline_reset_globals(void);
+
 #endif

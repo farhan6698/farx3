@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FARX_VERSION "1.0.0"
+#define FARX_VERSION "3.0.0"
 #define FARX_BC_MAGIC "FARXBC01" /* bytecode file magic (8 bytes) */
 
 typedef uint8_t  u8;

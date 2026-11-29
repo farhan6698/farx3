@@ -26,6 +26,22 @@ typedef enum {
     TK_AWAIT, TK_SPAWN, TK_THROW, TK_TRY, TK_CATCH, TK_FINALLY, TK_PRIVATE,
     TK_TRUE, TK_FALSE, TK_NIL, TK_AND, TK_OR, TK_NOT,
 
+    /* Farx 3.0 word-block keywords (no braces, no indentation rules) */
+    TK_DONE,    /* fertig / done            - closes every block   */
+    TK_THEN,    /* dann / then               - opens if body        */
+    TK_DO,      /* mach / do                 - opens while body     */
+    TK_TIMES,   /* mal / times               - repeat counter       */
+    TK_REPEAT,  /* wiederhole / repeat       - counted loop         */
+    TK_TO,      /* bis / to                  - range end            */
+    TK_STEP,    /* schritt / step            - loop step size       */
+    TK_WITH,    /* mit / with                - param list / bridge  */
+    TK_SET,     /* setze / set               - word assignment      */
+    TK_CHOOSE,  /* waehle / choose           - switch statement     */
+    TK_CASE,    /* fall / case               - switch arm           */
+    TK_LINK,    /* verbinde / link           - bridge: connect      */
+    TK_EMIT,    /* sende / send              - bridge: emit event   */
+    TK_UNLINK,  /* trenne / unlink           - bridge: disconnect   */
+
     /* operators / punctuation */
     TK_PLUS, TK_MINUS, TK_STAR, TK_SLASH, TK_PERCENT, TK_POW,
     TK_ASSIGN, TK_EQ, TK_NEQ, TK_LT, TK_GT, TK_LTE, TK_GTE,
