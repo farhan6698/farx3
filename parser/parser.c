@@ -96,13 +96,18 @@ void ps_sync(Parser *p) {
         else if (k == TK_RBRACE) {
             if (depth == 0) return; /* let caller handle brace */
             depth--;
+        } else if (k == TK_DONE && depth == 0) {
+            ps_advance(p);
+            return;
         } else if (k == TK_SEMI && depth == 0) {
             ps_advance(p);
             return;
         } else if (depth == 0 &&
                    (k == TK_FN || k == TK_LET || k == TK_CONST || k == TK_IF ||
                     k == TK_WHILE || k == TK_FOR || k == TK_LOOP || k == TK_CLASS ||
-                    k == TK_STRUCT || k == TK_RETURN || k == TK_IMPORT)) {
+                    k == TK_STRUCT || k == TK_RETURN || k == TK_IMPORT ||
+                    k == TK_REPEAT || k == TK_CHOOSE || k == TK_SET ||
+                    k == TK_LINK || k == TK_EMIT || k == TK_UNLINK)) {
             return; /* next statement starts here */
         }
         ps_advance(p);
@@ -133,7 +138,9 @@ TypeExpr *ps_type(Parser *p) {
     if (t->kind == TK_IDENT) {
         ps_advance(p);
         char *name = arena_strndup(p->a, t->start, (size_t)t->len);
-        if (strcmp(name, "Fn") == 0 && ps_check(p, TK_LPAREN)) {
+        /* Fn(T1, T2) -> R — bilingual type name (EN: Fn / DE: Funktion) */
+        if ((strcmp(name, "Fn") == 0 || strcmp(name, "Funktion") == 0) &&
+            ps_check(p, TK_LPAREN)) {
             /* Fn(T1, T2) -> R */
             ps_advance(p);
             TypeExpr *ptypes[64];
@@ -202,6 +209,34 @@ static Param *parse_params(Parser *p, int *count) {
     return params;
 }
 
+/* Farx 3.0 word parameters:  mit a, b   /   mit a und b
+   The list ends at 'dann', at '->' (return type) or when the body
+   starts on the next line. */
+static Param *parse_params_word(Parser *p, int *count) {
+    Param *params = NULL;
+    int n = 0, cap = 0;
+    for (;;) {
+        const Token *t = ps_peek(p, 0);
+        if (t->kind != TK_IDENT) break;
+        ps_advance(p);
+        char *pname = arena_strndup(p->a, t->start, (size_t)t->len);
+        TypeExpr *pt = NULL;
+        if (ps_match(p, TK_COLON)) pt = ps_type(p);
+        if (n >= cap) { cap = cap ? cap * 2 : 4; params = xrealloc(params, (size_t)cap * sizeof(Param)); }
+        params[n] = *ast_param(pname, pt, p->a);
+        n++;
+        /* separator: comma or 'und' - both must sit on the same line */
+        const Token *nx = ps_peek(p, 0);
+        if ((nx->kind == TK_COMMA || nx->kind == TK_AND) && nx->line == t->line) {
+            ps_advance(p);
+            continue;
+        }
+        break;
+    }
+    *count = n;
+    return params;
+}
+
 static FnDecl *parse_fn_rest(Parser *p, const Token *name_tok, bool is_async, bool is_private) {
     FnDecl *fn = ast_fndecl(arena_strndup(p->a, name_tok->start, (size_t)name_tok->len), name_tok->line, p->a);
     fn->is_async = is_async;
@@ -221,7 +256,24 @@ static FnDecl *parse_fn_rest(Parser *p, const Token *name_tok, bool is_async, bo
     }
 
     int pc = 0;
-    Param *params = parse_params(p, &pc);
+    Param *params = NULL;
+    if (ps_match(p, TK_WITH)) {
+        /* Farx 3.0:  funktion add mit a, b  [dann] body ... fertig */
+        params = parse_params_word(p, &pc);
+        fn->params = params;
+        fn->param_count = pc;
+        if (ps_match(p, TK_ARROW)) fn->ret = ps_type(p);
+        ps_match(p, TK_THEN); /* optional 'dann' before the body */
+        fn->body = ps_body(p);
+        return fn;
+    }
+    if (ps_check(p, TK_LPAREN)) {
+        params = parse_params(p, &pc);
+    } else {
+        /* Farx 3.0 parameterless word form: funk name ... fertig */
+        params = NULL;
+        pc = 0;
+    }
     fn->params = params;
     fn->param_count = pc;
 
@@ -231,8 +283,12 @@ static FnDecl *parse_fn_rest(Parser *p, const Token *name_tok, bool is_async, bo
        are blocks; a declaration always has a block body. */
     if (ps_check(p, TK_LBRACE)) {
         fn->body = ps_block(p);
+    } else if (ps_check(p, TK_DONE) || ps_peek(p, 0)->line != name_tok->line) {
+        /* Farx 3.0 word body: statements on the following lines up to
+           'fertig' (classic one-line lambdas keep working). */
+        fn->body = ps_body(p);
     } else {
-        ps_error_at(p, ps_peek(p, 0), "expected function body '{'");
+        ps_error_at(p, ps_peek(p, 0), "expected function body '{' or a word body");
         fn->body = ast_stmt(ST_BLOCK, name_tok->line, name_tok->col, p->a);
     }
     return fn;
@@ -348,13 +404,26 @@ Stmt *ps_block(Parser *p) {
 }
 
 static Stmt *parse_if(Parser *p) {
-    const Token *kw = ps_advance(p); /* if */
+    const Token *kw = ps_advance(p); /* if / wenn */
     Stmt *s = ast_stmt(ST_IF, kw->line, kw->col, p->a);
     s->as.if_s.cond = ps_expression(p);
-    s->as.if_s.then_b = ps_block(p);
+    bool brace_then = false;
+    if (ps_check(p, TK_LBRACE)) {
+        s->as.if_s.then_b = ps_block(p);
+        brace_then = true;
+    } else {
+        ps_expect(p, TK_THEN, "'dann' after the condition");
+        s->as.if_s.then_b = ps_body2(p, false); /* stops before sonst */
+    }
     if (ps_match(p, TK_ELSE)) {
         if (ps_check(p, TK_IF)) s->as.if_s.else_b = parse_if(p);
-        else s->as.if_s.else_b = ps_block(p);
+        else if (ps_check(p, TK_LBRACE)) s->as.if_s.else_b = ps_block(p);
+        else s->as.if_s.else_b = ps_body(p); /* carries the closing fertig */
+    } else if (!brace_then) {
+        /* word form without sonst: this 'fertig' closes the whole wenn */
+        if (ps_peek(p, 0)->kind == TK_DONE) ps_advance(p);
+        else if (!p->had_error)
+            ps_error_at(p, ps_peek(p, 0), "expected 'fertig' to close 'wenn'");
     }
     return s;
 }
@@ -363,18 +432,33 @@ static Stmt *parse_while(Parser *p) {
     const Token *kw = ps_advance(p);
     Stmt *s = ast_stmt(ST_WHILE, kw->line, kw->col, p->a);
     s->as.while_s.cond = ps_expression(p);
-    s->as.while_s.body = ps_block(p);
+    if (ps_check(p, TK_LBRACE)) {
+        s->as.while_s.body = ps_block(p);
+    } else {
+        ps_match(p, TK_DO); /* optional 'mach' */
+        s->as.while_s.body = ps_body(p);
+    }
     return s;
 }
 
 static Stmt *parse_for(Parser *p) {
-    const Token *kw = ps_advance(p);
+    const Token *kw = ps_peek(p, 0);
+    /* Farx 3.0:  fuer x von 1 bis 10 [schritt s] ... fertig */
+    if (kw->kind == TK_FOR && ps_peek(p, 1)->kind == TK_IDENT &&
+        ps_peek(p, 2)->kind == TK_FROM)
+        return ps3_for_from_to(p);
+    kw = ps_advance(p);
     Stmt *s = ast_stmt(ST_FOR, kw->line, kw->col, p->a);
     const Token *var = ps_expect(p, TK_IDENT, "loop variable name");
     if (var->kind == TK_IDENT) s->as.for_s.var = arena_strndup(p->a, var->start, (size_t)var->len);
     ps_expect(p, TK_IN, "'in' after loop variable");
     s->as.for_s.iter = ps_expression(p);
-    s->as.for_s.body = ps_block(p);
+    if (ps_check(p, TK_LBRACE)) {
+        s->as.for_s.body = ps_block(p);
+    } else {
+        ps_match(p, TK_DO); /* optional 'mach' */
+        s->as.for_s.body = ps_body(p);
+    }
     s->as.for_s.decl = arena_alloc(p->a, sizeof(Decl));
     memset(s->as.for_s.decl, 0, sizeof(Decl));
     s->as.for_s.decl->kind = DK_VAR;
@@ -413,10 +497,18 @@ Stmt *ps_statement(Parser *p) {
     case TK_IF: return parse_if(p);
     case TK_WHILE: return parse_while(p);
     case TK_FOR: return parse_for(p);
+    case TK_REPEAT: return ps3_repeat(p);
+    case TK_CHOOSE: return ps3_choose(p);
+    case TK_SET: return ps3_set(p);
+    case TK_LINK: case TK_EMIT: case TK_UNLINK: return ps3_bridge(p);
     case TK_LOOP: {
         ps_advance(p);
         Stmt *s = ast_stmt(ST_LOOP, t->line, t->col, p->a);
-        s->as.loop_s.body = ps_block(p);
+        if (ps_check(p, TK_LBRACE)) {
+            s->as.loop_s.body = ps_block(p);
+        } else {
+            s->as.loop_s.body = ps_body(p);
+        }
         return s;
     }
     case TK_BREAK: case TK_CONTINUE: {
