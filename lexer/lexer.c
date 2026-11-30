@@ -6,27 +6,95 @@
 #include "lexer.h"
 
 /* ------------------------------------------------------------------ */
-/* Keyword table.                                                      */
+/* Keyword table — bilingual (English AND German).                     */
+/*                                                                     */
+/* Farx 2.0 is the first programming language where every keyword      */
+/* exists in two languages: English and German. Both spellings are     */
+/* accepted everywhere and can be mixed freely inside one file.        */
+/*                                                                     */
+/*     funk haupt() {          funk main() {                           */
+/*         wenn x > 0 {            if x > 0 {                          */
+/*             gib "ja"                return "yes"                    */
+/*         } sonst {               } else {                            */
+/*             gib "nein"              return "no"                     */
+/*         }                       }                                   */
+/*     }                       }                                       */
+/*                                                                     */
 /* ------------------------------------------------------------------ */
 typedef struct { const char *word; TokenKind kind; } Keyword;
 
 static const Keyword KEYWORDS[] = {
-    {"fn", TK_FN}, {"let", TK_LET}, {"const", TK_CONST}, {"if", TK_IF},
-    {"else", TK_ELSE}, {"while", TK_WHILE}, {"for", TK_FOR}, {"in", TK_IN},
-    {"loop", TK_LOOP}, {"break", TK_BREAK}, {"continue", TK_CONTINUE},
-    {"return", TK_RETURN}, {"match", TK_MATCH}, {"struct", TK_STRUCT},
-    {"class", TK_CLASS}, {"extends", TK_EXTENDS}, {"new", TK_NEW},
-    {"self", TK_SELF}, {"super", TK_SUPER}, {"import", TK_IMPORT},
-    {"from", TK_FROM}, {"as", TK_AS}, {"is", TK_IS}, {"async", TK_ASYNC},
-    {"await", TK_AWAIT}, {"spawn", TK_SPAWN}, {"throw", TK_THROW},
-    {"try", TK_TRY}, {"catch", TK_CATCH}, {"finally", TK_FINALLY},
-    {"private", TK_PRIVATE}, {"true", TK_TRUE}, {"false", TK_FALSE},
-    {"nil", TK_NIL}, {"and", TK_AND}, {"or", TK_OR}, {"not", TK_NOT},
+    /* declarations */
+    {"fn", TK_FN}, {"funk", TK_FN}, {"funktion", TK_FN},
+    {"let", TK_LET}, {"lass", TK_LET},
+    {"const", TK_CONST}, {"fest", TK_CONST},
+    {"private", TK_PRIVATE}, {"privat", TK_PRIVATE},
+    /* control flow */
+    {"if", TK_IF}, {"wenn", TK_IF},
+    {"else", TK_ELSE}, {"sonst", TK_ELSE},
+    {"while", TK_WHILE}, {"solange", TK_WHILE},
+    {"for", TK_FOR}, {"fuer", TK_FOR},
+    /* 'für' as raw UTF-8 bytes (f, ü, r) */
+    {"f\303\274r", TK_FOR},
+    {"in", TK_IN},
+    {"loop", TK_LOOP}, {"dreh", TK_LOOP}, {"schleife", TK_LOOP},
+    {"break", TK_BREAK}, {"abbruch", TK_BREAK},
+    {"continue", TK_CONTINUE}, {"weiter", TK_CONTINUE},
+    {"return", TK_RETURN}, {"gib", TK_RETURN}, {"gibzurueck", TK_RETURN},
+    /* data types / decls */
+    {"match", TK_MATCH}, {"muster", TK_MATCH},
+    {"struct", TK_STRUCT}, {"struktur", TK_STRUCT},
+    {"class", TK_CLASS}, {"klasse", TK_CLASS},
+    {"extends", TK_EXTENDS}, {"erbt", TK_EXTENDS},
+    {"new", TK_NEW}, {"neu", TK_NEW},
+    {"self", TK_SELF}, {"selbst", TK_SELF},
+    {"super", TK_SUPER}, {"ober", TK_SUPER},
+    /* modules */
+    {"import", TK_IMPORT}, {"nutze", TK_IMPORT}, {"importiere", TK_IMPORT},
+    {"from", TK_FROM}, {"von", TK_FROM},
+    {"as", TK_AS}, {"als", TK_AS},
+    {"is", TK_IS}, {"ist", TK_IS},
+    /* concurrency */
+    {"async", TK_ASYNC}, {"asynch", TK_ASYNC},
+    {"await", TK_AWAIT}, {"warte", TK_AWAIT},
+    {"spawn", TK_SPAWN}, {"starte", TK_SPAWN},
+    /* errors */
+    {"throw", TK_THROW}, {"wirf", TK_THROW},
+    {"try", TK_TRY}, {"versuch", TK_TRY},
+    {"catch", TK_CATCH}, {"fang", TK_CATCH},
+    {"finally", TK_FINALLY}, {"schluss", TK_FINALLY},
+    /* literals & logic */
+    {"true", TK_TRUE}, {"wahr", TK_TRUE},
+    {"false", TK_FALSE}, {"falsch", TK_FALSE},
+    {"nil", TK_NIL}, {"nichts", TK_NIL},
+    {"and", TK_AND}, {"und", TK_AND},
+    {"or", TK_OR}, {"oder", TK_OR},
+    {"not", TK_NOT}, {"nicht", TK_NOT},
+    /* Farx 3.0 word blocks — every block opens with a real word and
+       closes with fertig/done. No braces required, no indentation rules. */
+    {"fertig", TK_DONE}, {"done", TK_DONE},
+    {"dann", TK_THEN}, {"then", TK_THEN},
+    {"mach", TK_DO}, {"do", TK_DO},
+    {"mal", TK_TIMES}, {"times", TK_TIMES},
+    {"wiederhole", TK_REPEAT}, {"repeat", TK_REPEAT},
+    {"bis", TK_TO}, {"to", TK_TO}, {"auf", TK_TO},
+    {"schritt", TK_STEP}, {"step", TK_STEP},
+    {"mit", TK_WITH}, {"with", TK_WITH},
+    {"setze", TK_SET}, {"set", TK_SET},
+    {"waehle", TK_CHOOSE}, {"w\303\244hle", TK_CHOOSE}, {"choose", TK_CHOOSE},
+    {"fall", TK_CASE}, {"case", TK_CASE},
+    {"verbinde", TK_LINK}, {"link", TK_LINK},
+    {"sende", TK_EMIT}, {"send", TK_EMIT},
+    {"trenne", TK_UNLINK}, {"unlink", TK_UNLINK},
     {NULL, TK_EOF}
 };
 
+/* Alias for the UTF-8 'für' keyword: the table above stores it with
+   octal escapes, so strlen works. Keywords are matched bytewise. */
+
 static bool is_ident_start(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+           (unsigned char)c >= 0x80; /* UTF-8 letters: für, größe, schön */
 }
 static bool is_ident_char(char c) {
     return is_ident_start(c) || (c >= '0' && c <= '9');
@@ -163,13 +231,165 @@ static void lex_ident(Lexer *lx) {
     push_tok(lx, TK_IDENT, start, len, sl, sc);
 }
 
+/* ------------------------------------------------------------------ */
+/* Kurzform (abbreviation): every word longer than 7 letters may be    */
+/* written with its first 3 letters. Examples:                         */
+/*     wiederhole -> wie     funktion -> fun     verbinde -> ver       */
+/*     betrag_zahl -> bet    wiederhole -> wie                        */
+/* The resolver runs after tokenization so it sees user definitions    */
+/* too. A 3-letter name declared by the user (lass x, fn f, params)    */
+/* always wins. Ambiguous prefixes stay untouched (the parser reports  */
+/* a clear error instead of guessing).                                */
+/* ------------------------------------------------------------------ */
+typedef struct { char prefix[4]; const char *full; int len; int kind; } AbbrEnt;
+typedef struct { AbbrEnt *items; int len, cap; } AbbrTab;
+
+static int letters_of(const char *s, int n) {
+    int cnt = 0;
+    for (int i = 0; i < n; i++)
+        if (s[i] != '_') cnt++; /* UTF-8 bytes count as one each: good enough */
+    return cnt;
+}
+
+/* every short name (<= 7 letters) that exists as keyword, builtin or
+   module function: a 3-letter token equal to one of them is NEVER an
+   abbreviation (protects e.g. the builtin str from struktur -> str) */
+static char g_short[1024][16];
+static int g_short_n = 0;
+
+static void short_name_add(const char *s) {
+    size_t sl = s ? strlen(s) : 0;
+    if (sl >= 1 && sl <= 7 && g_short_n < 1024) {
+        for (int i = 0; i < g_short_n; i++)
+            if (strcmp(g_short[i], s) == 0) return;
+        snprintf(g_short[g_short_n], 16, "%s", s);
+        g_short_n++;
+    }
+}
+
+static bool short_name_hit(const char pfx[3]) {
+    for (int i = 0; i < g_short_n; i++)
+        if (g_short[i][0] == pfx[0] && g_short[i][1] == pfx[1] && g_short[i][2] == pfx[2] &&
+            g_short[i][3] == 0) return true;
+    return false;
+}
+
+static void abbr_add(AbbrTab *tab, const char *full, int len, int kind) {
+    if (letters_of(full, len) <= 7 || len < 3) return;
+    char pfx[4] = {0, 0, 0, 0};
+    int pl = 0;
+    for (int i = 0; i < len && pl < 3; i++) {
+        if (full[i] == '_') continue;
+        pfx[pl++] = full[i];
+    }
+    if (pl < 3) return;
+    if (short_name_hit(pfx)) return; /* a short real name owns this token */
+    int clash = -1;
+    for (int i = 0; i < tab->len; i++)
+        if (memcmp(tab->items[i].prefix, pfx, 3) == 0) { clash = i; break; }
+    if (clash >= 0) {
+        if (tab->items[clash].full && tab->items[clash].kind == kind &&
+            tab->items[clash].len == len &&
+            memcmp(tab->items[clash].full, full, (size_t)len) == 0) return; /* same entry */
+        tab->items[clash].full = NULL; /* ambiguous prefix: disable it */
+        return;
+    }
+    if (tab->len >= tab->cap) {
+        tab->cap = tab->cap ? tab->cap * 2 : 32;
+        tab->items = xrealloc(tab->items, (size_t)tab->cap * sizeof(AbbrEnt));
+    }
+    AbbrEnt *e = &tab->items[tab->len++];
+    memcpy(e->prefix, pfx, 3);
+    e->full = full;
+    e->len = len;
+    e->kind = kind;
+}
+
+/* the abbreviation table: static part seeded once (keywords + builtin
+   names), dynamic part rebuilt for every file (user words) */
+static AbbrTab g_abbr = {0};
+static int g_abbr_static = 0;
+static bool g_abbr_seeded = false;
+
+/* provided by runtime/natives.c: every builtin + module function name */
+extern const char *const *natives_all_names(void);
+
+static void abbr_seed(void) {
+    if (g_abbr_seeded) return;
+    g_abbr_seeded = true;
+    for (const Keyword *k = KEYWORDS; k->word; k++)
+        short_name_add(k->word);
+    const char *const *names = natives_all_names();
+    if (names)
+        for (int i = 0; names[i]; i++)
+            short_name_add(names[i]);
+    for (const Keyword *k = KEYWORDS; k->word; k++)
+        abbr_add(&g_abbr, k->word, (int)strlen(k->word), (int)k->kind);
+    if (names)
+        for (int i = 0; names[i]; i++)
+            abbr_add(&g_abbr, names[i], (int)strlen(names[i]), -1); /* -1 = identifier */
+    g_abbr_static = g_abbr.len;
+}
+
+/* rebuild the dynamic (per-file) part and resolve 3-letter tokens */
+static void lx_apply_abbreviations(TokenArray *ta, const char *source) {
+    (void)source;
+    abbr_seed();
+    g_abbr.len = g_abbr_static; /* drop user words from earlier files */
+
+    /* collect long words used in this file (definitions of the user) */
+    for (int i = 0; i < ta->len; i++) {
+        const Token *t = &ta->items[i];
+        if (t->kind == TK_IDENT && t->len > 7)
+            abbr_add(&g_abbr, t->start, t->len, -1);
+    }
+
+    /* a user-declared 3-letter name always wins */
+    for (int i = 0; i < ta->len; i++) {
+        const Token *t = &ta->items[i];
+        if (t->kind != TK_LET && t->kind != TK_CONST && t->kind != TK_FN &&
+            t->kind != TK_WITH && t->kind != TK_FOR && t->kind != TK_CATCH)
+            continue;
+        const Token *nx = &ta->items[i + 1 < ta->len ? i + 1 : i];
+        if (nx->kind != TK_IDENT || nx->len != 3) continue;
+        char nm[4] = {0};
+        memcpy(nm, nx->start, 3);
+        for (int j = 0; j < g_abbr.len; j++)
+            if (memcmp(g_abbr.items[j].prefix, nm, 3) == 0)
+                g_abbr.items[j].full = NULL; /* user shadow: disable */
+    }
+    for (int i = 0; i < ta->len; i++) {
+        Token *t = &ta->items[i];
+        if (t->kind != TK_IDENT || t->len != 3) continue;
+        char nm[4] = {0};
+        memcpy(nm, t->start, 3);
+        for (int j = 0; j < g_abbr.len; j++) {
+            AbbrEnt *e = &g_abbr.items[j];
+            if (!e->full) continue;
+            if (memcmp(e->prefix, nm, 3) != 0) continue;
+            if (e->kind == -1) {
+                /* identifier: point the token at the full word text */
+                t->start = e->full;
+                t->len = e->len;
+            } else {
+                t->kind = (TokenKind)e->kind;
+            }
+            break;
+        }
+    }
+}
+
 static void lex_string(Lexer *lx) {
     const char *content = lx->src + lx->pos + 1; /* after opening quote */
     int sl = lx->line, sc = lx->col;
     advance(lx); /* opening quote */
     while (peek(lx) != '"' && peek(lx) != '\0') {
-        /* interpolation hole: skip balanced braces incl. nested strings */
-        if (peek(lx) == '{' && peek2(lx) != '{') {
+        /* interpolation hole: skip balanced braces incl. nested strings.
+           A '{' directly followed by '"' is a literal brace (e.g. the
+           string "{"), not a hole — the hole body must start with an
+           expression, not a quote. '{' followed by '{' is an escaped
+           brace. */
+        if (peek(lx) == '{' && peek2(lx) != '{' && peek2(lx) != '"') {
             advance(lx); /* consume '{' */
             int depth = 1;
             while (depth > 0 && peek(lx) != '\0') {
@@ -296,6 +516,13 @@ bool lx_tokenize(const char *source, const char *file, Arena *arena,
         char c = peek(&lx);
         int sl = lx.line, sc = lx.col;
 
+        /* the section marker 2d / 2D (also: the gfx module alias) */
+        if (c == '2' && (peek2(&lx) == 'd' || peek2(&lx) == 'D') &&
+            !(lx.pos + 2 < lx.len && is_ident_char(lx.src[lx.pos + 2]))) {
+            push_tok(&lx, TK_IDENT, lx.src + lx.pos, 2, sl, sc);
+            advance(&lx); advance(&lx);
+            continue;
+        }
         if (is_digit(c)) { lex_number(&lx); continue; }
         if (is_ident_start(c)) { lex_ident(&lx); continue; }
         if (c == '"') { lex_string(&lx); continue; }
@@ -321,6 +548,7 @@ bool lx_tokenize(const char *source, const char *file, Arena *arena,
     eof.line = lx.line;
     eof.col = lx.col;
     da_push(out, eof);
+    lx_apply_abbreviations(out, source);
     return errs->len == 0;
 }
 
@@ -394,7 +622,7 @@ const char *lx_token_name(TokenKind k) {
     case TK_PLUSEQ: return "'+='";
     case TK_MINUSEQ: return "'-='";
     case TK_STAREQ: return "'*='";
-    case TK_SLASHEQ: return "'/='";
+    case TK_SLASHEQ: return "/='";
     case TK_PERCENTEQ: return "'%='";
     case TK_AMPEQ: return "'&='";
     case TK_PIPEEQ: return "'|='";
@@ -415,6 +643,20 @@ const char *lx_token_name(TokenKind k) {
     case TK_RBRACKET: return "']'";
     case TK_LBRACE: return "'{'";
     case TK_RBRACE: return "'}'";
+    case TK_DONE: return "'fertig'";
+    case TK_THEN: return "'dann'";
+    case TK_DO: return "'mach'";
+    case TK_TIMES: return "'mal'";
+    case TK_REPEAT: return "'wiederhole'";
+    case TK_TO: return "'bis'";
+    case TK_STEP: return "'schritt'";
+    case TK_WITH: return "'mit'";
+    case TK_SET: return "'setze'";
+    case TK_CHOOSE: return "'waehle'";
+    case TK_CASE: return "'fall'";
+    case TK_LINK: return "'verbinde'";
+    case TK_EMIT: return "'sende'";
+    case TK_UNLINK: return "'trenne'";
     }
     return "?";
 }
