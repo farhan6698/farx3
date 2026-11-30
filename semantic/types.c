@@ -181,6 +181,8 @@ bool ty_assignable(const SType *dst, const SType *src) {
     if (dst->kind == TY_ERROR || src->kind == TY_ERROR) return true;
     if (ty_equal(dst, src)) return true;
     if (dst->kind == TY_ANY) return true;
+    /* Farx 3.0: Any is fully dynamic - it fits everywhere */
+    if (src->kind == TY_ANY) return true;
     if (dst->kind == TY_FLOAT && src->kind == TY_INT) return true; /* widening */
     if (dst->kind == TY_VAR || src->kind == TY_VAR) return true;   /* generics */
     if (dst->kind == TY_ARRAY && src->kind == TY_ARRAY)
@@ -219,36 +221,58 @@ typedef struct { const char *name; const char *sig; } NativeSig;
 /* sig format: "name(params)->ret" with base type words */
 static const NativeSig NAT_FS[] = {
     {"read_file", "(String)->String"},
+    {"lies_datei", "(String)->String"},
     {"write_file", "(String, String)->Void"},
+    {"schreib_datei", "(String, String)->Void"},
     {"append_file", "(String, String)->Void"},
+    {"haenge_an", "(String, String)->Void"},
     {"exists", "(String)->Bool"},
+    {"existiert", "(String)->Bool"},
     {"is_dir", "(String)->Bool"},
+    {"ist_ordner", "(String)->Bool"},
     {"list_dir", "(String)->Array<String>"},
+    {"liste_ordner", "(String)->Array<String>"},
     {"mkdir", "(String)->Void"},
+    {"ordner_anlegen", "(String)->Void"},
     {"remove", "(String)->Void"},
+    {"entferne", "(String)->Void"},
     {"rename", "(String, String)->Void"},
+    {"umbenennen", "(String, String)->Void"},
     {"file_size", "(String)->Int"},
+    {"datei_groesse", "(String)->Int"},
     {"cwd", "()->String"},
+    {"arbeitsordner", "()->String"},
     {NULL, NULL}
 };
 static const NativeSig NAT_SYS[] = {
     {"args", "()->Array<String>"},
+    {"argumente", "()->Array<String>"},
     {"env", "(String)->String"},
+    {"umgebung", "(String)->String"},
     {"set_env", "(String, String)->Void"},
+    {"setze_umgebung", "(String, String)->Void"},
     {"platform", "()->String"},
+    {"plattform", "()->String"},
     {"exit", "(Int)->Void"},
+    {"beenden", "(Int)->Void"},
     {NULL, NULL}
 };
 static const NativeSig NAT_TIME[] = {
     {"now_ms", "()->Int"},
+    {"jetzt_ms", "()->Int"},
     {"now", "()->Float"},
+    {"jetzt", "()->Float"},
     {"monotonic_ms", "()->Int"},
+    {"mono_ms", "()->Int"},
     {"sleep", "(Int)->Void"}, /* async native; marked async below */
+    {"schlaf", "(Int)->Void"}, /* async too */
     {NULL, NULL}
 };
 static const NativeSig NAT_JSON[] = {
     {"encode", "(Any)->String"},
+    {"kodieren", "(Any)->String"},
     {"decode", "(String)->Any"},
+    {"dekodieren", "(String)->Any"},
     {NULL, NULL}
 };
 static const NativeSig NAT_HTTP[] = {
@@ -262,22 +286,121 @@ static const NativeSig NAT_NET[] = {
     {NULL, NULL}
 };
 static const NativeSig NAT_MATH[] = {
-    {"sqrt", "(Float)->Float"}, {"pow", "(Float, Float)->Float"},
-    {"floor", "(Float)->Int"}, {"ceil", "(Float)->Int"},
-    {"abs", "(Float)->Float"}, {"absi", "(Int)->Int"},
-    {"min", "(Float, Float)->Float"}, {"max", "(Float, Float)->Float"},
+    {"sqrt", "(Float)->Float"}, {"wurzel", "(Float)->Float"},
+    {"pow", "(Float, Float)->Float"}, {"hoch", "(Float, Float)->Float"},
+    {"floor", "(Float)->Int"}, {"abrunden", "(Float)->Int"},
+    {"ceil", "(Float)->Int"}, {"aufrunden", "(Float)->Int"},
+    {"abs", "(Float)->Float"}, {"betrag", "(Float)->Float"},
+    {"absi", "(Int)->Int"}, {"betrag_zahl", "(Int)->Int"},
+    {"min", "(Float, Float)->Float"}, {"minimum", "(Float, Float)->Float"},
+    {"max", "(Float, Float)->Float"}, {"maximum", "(Float, Float)->Float"},
     {"mini", "(Int, Int)->Int"}, {"maxi", "(Int, Int)->Int"},
     {"sin", "(Float)->Float"}, {"cos", "(Float)->Float"}, {"tan", "(Float)->Float"},
     {"log", "(Float)->Float"}, {"log2", "(Float)->Float"}, {"log10", "(Float)->Float"},
-    {"round", "(Float)->Int"},
+    {"round", "(Float)->Int"}, {"runden", "(Float)->Int"},
     {"pi", "()->Float"}, {"e", "()->Float"},
-    {"random", "()->Float"},
+    {"random", "()->Float"}, {"zufall", "()->Float"},
+    {NULL, NULL}
+};
+/* UI core (widget toolkit over the framebuffer): colors accept names,
+   hex or ARGB ints (Any). Events return a map (Any) or nil. */
+static const NativeSig NAT_UI[] = {
+    {"screen", "()->Any"}, {"bildschirm", "()->Any"},
+    {"background", "(Any)->Void"}, {"hintergrund", "(Any)->Void"},
+    {"title", "(Any)->Void"}, {"titel", "(Any)->Void"},
+    {"panel", "(Any, Int, Int, Int, Int, Int, Any)->Void"},
+    {"karte", "(Any, Int, Int, Int, Int, Int, Any)->Void"},
+    {"label", "(Any, Int, Int, Int, Int, Any, Any)->Void"},
+    {"textfeld", "(Any, Int, Int, Int, Int, Any, Any)->Void"},
+    {"button", "(Any, Int, Int, Int, Int, Any, Any)->Void"},
+    {"knopf", "(Any, Int, Int, Int, Int, Any, Any)->Void"},
+    {"field", "(Any, Int, Int, Int, Int, Any)->Void"},
+    {"eingabefeld", "(Any, Int, Int, Int, Int, Any)->Void"},
+    {"image", "(Any, Int, Int, Int, Int, Any)->Void"},
+    {"bild", "(Any, Int, Int, Int, Int, Any)->Void"},
+    {"progress", "(Any, Int, Int, Int, Int, Int)->Void"},
+    {"balken", "(Any, Int, Int, Int, Int, Int)->Void"},
+    {"set", "(Any, Any, Any)->Void"}, {"aendern", "(Any, Any, Any)->Void"},
+    {"remove", "(Any)->Void"}, {"entfernen", "(Any)->Void"},
+    {"refresh", "()->Void"}, {"aktualisieren", "()->Void"},
+    {"event", "(Int)->Any"}, {"ereignis", "(Int)->Any"},
+    {NULL, NULL}
+};
+/* 2D game canvas (framebuffer, SE FARX 3.2 API). */
+static const NativeSig NAT_GFX[] = {
+    {"start", "()->Void"}, {"starten", "()->Void"},
+    {"stop", "()->Void"}, {"stopp", "()->Void"},
+    {"create", "(Int, Int)->Void"}, {"erstelle", "(Int, Int)->Void"},
+    {"width", "()->Int"}, {"breite", "()->Int"},
+    {"height", "()->Int"}, {"hoehe", "()->Int"},
+    {"clear", "(Any)->Void"}, {"leeren", "(Any)->Void"},
+    {"fill_rect", "(Int, Int, Int, Int, Any)->Void"},
+    {"gefuelltes_rechteck", "(Int, Int, Int, Int, Any)->Void"},
+    {"fill_circle", "(Int, Int, Int, Any)->Void"},
+    {"gefuellter_kreis", "(Int, Int, Int, Any)->Void"},
+    {"rect", "(Int, Int, Int, Int, Any)->Void"},
+    {"rechteck", "(Int, Int, Int, Int, Any)->Void"},
+    {"circle", "(Int, Int, Int, Any)->Void"},
+    {"kreis", "(Int, Int, Int, Any)->Void"},
+    {"line", "(Int, Int, Int, Int, Any, Int)->Void"},
+    {"linie", "(Int, Int, Int, Int, Any, Int)->Void"},
+    {"text", "(Int, Int, Int, Any, Any)->Void"},
+    {"show", "()->Void"}, {"zeigen", "()->Void"},
+    {"touch", "(Int)->Any"}, {"beruehrung", "(Int)->Any"},
+    {NULL, NULL}
+};
+/* Export helpers: export.apk("Name") etc. Also the free builtin
+   exportiere(format, name). */
+static const NativeSig NAT_EXPORT[] = {
+    {"apk", "(Any, Any)->Void"}, {"exe", "(Any, Any)->Void"},
+    {"html", "(Any, Any)->Void"}, {"png", "(Any, Any)->Void"},
+    {NULL, NULL}
+};
+
+/* Farx 3.0: the 2D section (aliases: zwei, gfx-style names kept) */
+static const NativeSig NAT_2D[] = {
+    {"fenster", "(Int, Int)->Void"}, {"create", "(Int, Int)->Void"},
+    {"leeren", "(Any)->Void"}, {"clear", "(Any)->Void"},
+    {"flaeche", "(Int, Int, Int, Int, Any)->Void"},
+    {"rechteck", "(Int, Int, Int, Int, Any)->Void"},
+    {"rect", "(Int, Int, Int, Int, Any)->Void"},
+    {"rahmen", "(Int, Int, Int, Int, Int, Any)->Void"},
+    {"frame_rect", "(Int, Int, Int, Int, Int, Any)->Void"},
+    {"kreis", "(Int, Int, Int, Any)->Void"},
+    {"circle", "(Int, Int, Int, Any)->Void"},
+    {"kugel", "(Int, Int, Int, Any)->Void"},
+    {"linie", "(Int, Int, Int, Int, Any, Int)->Void"},
+    {"line", "(Int, Int, Int, Int, Any, Int)->Void"},
+    {"punkt", "(Int, Int, Int, Any)->Void"},
+    {"dot", "(Int, Int, Int, Any)->Void"},
+    {"dreieck", "(Int, Int, Int, Int, Int, Int, Any)->Void"},
+    {"triangle", "(Int, Int, Int, Int, Int, Int, Any)->Void"},
+    {"schrift", "(Int, Int, Int, Any, Any)->Void"},
+    {"text", "(Int, Int, Int, Any, Any)->Void"},
+    {"breite", "()->Int"}, {"width", "()->Int"},
+    {"hoehe", "()->Int"}, {"height", "()->Int"},
+    {"zeigen", "()->Void"}, {"show", "()->Void"},
+    {"warte", "(Int)->Any"}, {"beruehrung", "(Int)->Any"}, {"touch", "(Int)->Any"},
+    {NULL, NULL}
+};
+
+/* Farx 3.0: the AI section (networks + offline knowledge) */
+static const NativeSig NAT_AI[] = {
+    {"netz", "(Any, Int, Int, Int)->Any"}, {"net", "(Any, Int, Int, Int)->Any"},
+    {"lernen", "(Any, Any, Any, Int)->Void"}, {"train", "(Any, Any, Any, Int)->Void"},
+    {"denke", "(Any, Any)->Any"}, {"think", "(Any, Any)->Any"},
+    {"frage", "(Any)->Any"}, {"ask_kb", "(Any)->Any"},
+    {"bereit", "()->Bool"}, {"ready", "()->Bool"},
+    {"lade", "(Any)->Bool"}, {"load", "(Any)->Bool"},
+    {"info", "()->Any"}, {"wort", "()->Any"}, {"word", "()->Any"},
     {NULL, NULL}
 };
 
 static const struct { const char *name; const NativeSig *sigs; } NATIVE_TABLE[] = {
     {"fs", NAT_FS}, {"sys", NAT_SYS}, {"time", NAT_TIME},
     {"json", NAT_JSON}, {"http", NAT_HTTP}, {"net", NAT_NET}, {"math", NAT_MATH},
+    {"ui", NAT_UI}, {"gfx", NAT_GFX}, {"export", NAT_EXPORT},
+    {"2d", NAT_2D}, {"zwei", NAT_2D}, {"ai", NAT_AI}, {"ki", NAT_AI},
     {NULL, NULL}
 };
 
@@ -383,7 +506,8 @@ SemaModule *sema_native_module(const char *name, Arena *a) {
         SemaSymbol *head = NULL;
         for (const NativeSig *s = NATIVE_TABLE[i].sigs; s->name; s++) {
             SemaSymbol *sym = arena_alloc(a, sizeof(SemaSymbol));
-            bool is_async = strcmp(name, "time") == 0 && strcmp(s->name, "sleep") == 0;
+            bool is_async = strcmp(name, "time") == 0 &&
+                            (strcmp(s->name, "sleep") == 0 || strcmp(s->name, "schlaf") == 0);
             is_async = is_async || (strcmp(name, "http") == 0) ||
                        (strcmp(name, "net") == 0 && strcmp(s->name, "tcp_connect") == 0);
             sym->name = s->name;

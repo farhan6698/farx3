@@ -141,6 +141,7 @@ typedef struct Frame {
     u8 *pending_ip;
     /* constructor protocol: init() frames write `self` into ctor_dst */
     Value *ctor_dst;
+    int depth;              /* call-chain depth (1 = outermost frame) */
 } Frame;
 
 struct Task {
@@ -217,6 +218,27 @@ struct VM {
     Task *main_task;
     bool main_scheduled;
     Value current_exc; /* exception being handled (for rethrow) */
+
+    /* ---- safety guards (Farx 2.0: no more runaway crashes) ---- */
+    u64 step_count;        /* instructions executed in this run */
+    u64 step_budget;       /* 0 = unlimited */
+    int max_call_depth;    /* recursion limit (0 = default 200) */
+    size_t max_heap_bytes; /* heap cap for user data (0 = default 256 MB) */
+    volatile int cancel_flag; /* set by vm_cancel(): stop at next check */
+    const char *stdin_data;   /* buffered stdin (Android console input) */
+    size_t stdin_len, stdin_pos;
+
+    /* ---- UI core + 2D graphics host bridge (ui.* / gfx.* modules) ----
+       Installed by the platform host (Android JNI). NULL = headless:
+       ui/gfx calls are safely ignored, events return nil. */
+    Value (*ui_host)(VM *vm, void *ctx, const char *op, Value *args, int argc);
+    void *ui_ctx;
+
+    /* ---- blocking input hook (Android: console input box) ----
+       Returns a malloc'd line (no newline) or NULL = EOF. When set it
+       replaces the buffered stdin_data / real stdin in nat_input. */
+    char *(*input_hook)(VM *vm, void *ctx);
+    void *input_ctx;
 };
 
 VM *vm_create(void);
@@ -244,5 +266,16 @@ Value vm_spawn_fn(VM *vm, Value fnval, Value *args, int argc);
 
 /* output */
 void vm_write(VM *vm, const char *data, size_t len);
+
+/* ---- safety guard API (Farx 2.0) ----
+   vm_set_limits caps recursion depth, heap growth and total executed
+   instructions so a runaway program raises a clean Farx error instead
+   of eating all memory. vm_cancel() asks the VM to stop at the next
+   guard check (used by the SE FARX stop button). */
+void vm_set_limits(VM *vm, int max_call_depth, size_t max_heap_bytes, u64 step_budget);
+void vm_cancel(VM *vm);
+bool vm_is_cancelled(const VM *vm);
+/* Feed stdin to the VM as a buffer (used on Android; NULL = real stdin). */
+void vm_set_stdin(VM *vm, const char *data);
 
 #endif
